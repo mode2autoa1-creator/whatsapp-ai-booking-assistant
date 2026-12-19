@@ -1,0 +1,2624 @@
+{
+  "name": "WF1 Conversation",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "id": "ab9556d0-24be-4cfe-b855-80c781d3d48e",
+      "webhookId": "00000000-0000-4000-a000-000000000001",
+      "name": "WhatsApp Trigger",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const mode = 'AI_TEST'; // Set to 'ECHO' and publish to return to echo mode.\nconst testPatient = \"<TEST_SENDER_NUMBER>\";\nlet usedModel = false;\nconst testPhoneNumberId = '<WA_PHONE_NUMBER_ID>';\nconst output = [];\nconst seen = new Set();\n\n\nfor (const [index, item] of $input.all().entries()) {\n  const event = item.json;\n  if (String(event.metadata?.phone_number_id) !== testPhoneNumberId) continue;\n  if (!Array.isArray(event.messages)) continue;\n\n\n  for (const message of event.messages) {\n    if (message.type !== 'text' || !message.id || seen.has(message.id)) continue;\n    if (typeof message.text?.body !== 'string' || !message.text.body.trim()) continue;\n    if (typeof message.from !== 'string' || !/^[0-9]{7,15}$/.test(message.from)) continue;\n    seen.add(message.id);\n    const useAgent = mode === 'AI_TEST' && message.from === testPatient && !usedModel;\n    if (useAgent) usedModel = true;\n    output.push({\n      json: {\n        mode: useAgent ? 'AI_TEST' : 'ECHO',\n        message_id: message.id,\n        patient_phone: message.from,\n        message_text: message.text.body,\n        timestamp: message.timestamp,\n        wa_phone_number_id: testPhoneNumberId,\n      },\n      pairedItem: { item: index },\n    });\n  }\n}\nreturn output;"
+      },
+      "id": "f0d918af-def8-431a-971c-ff86c8292eb3",
+      "name": "Validate and route ECHO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $json.wa_phone_number_id }}",
+        "recipientPhoneNumber": "={{ $json.patient_phone }}",
+        "textBody": "={{ $json.message_text }}",
+        "additionalFields": {}
+      },
+      "id": "158e7d29-8c41-4b73-b62e-d092f33575f7",
+      "name": "Send WhatsApp ECHO",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        0
+      ],
+      "webhookId": "00000000-0000-4000-a000-000000000002",
+      "credentials": {
+        "whatsAppApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## WhatsApp ECHO and AI_TEST\nSet `const mode = 'ECHO'` in **Validate and route ECHO** and publish to roll back. AI_TEST runs on the Meta test number for the verified test sender. Other text messages follow ECHO, and status events are ignored.",
+        "height": 155,
+        "width": 735,
+        "color": 4
+      },
+      "id": "5fb24820-b9c3-410c-a2e7-c334755e0720",
+      "name": "ECHO notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -320
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7e4768df-5b09-4de6-a439-87b5af0a075c",
+      "name": "Run demo data checks",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        3100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:{clinic_id:'1', patient_id:'synthetic-patient-01', message_text:'How much is a cleaning?', time_min:'2026-12-21T00:00:00+07:00', time_max:'2026-12-23T00:00:00+07:00'}}];"
+      },
+      "id": "37d799f2-dadb-4440-a675-9ffa921b2e34",
+      "name": "Demo test input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        3100
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Settings"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "clinic_id",
+              "lookupValue": "={{ String($json.clinic_id) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "61ab9943-678d-4f74-9027-1a4a2dcc1110",
+      "name": "Read Settings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        240,
+        2380
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const live = $('Prepare WhatsApp AI_TEST').isExecuted;\nconst request = $(live ? 'Prepare WhatsApp AI_TEST' : 'Demo test input').first().json;\nconst matches = $input.all().map(item => item.json).filter(row => String(row.clinic_id) === String(request.clinic_id));\nif (matches.length !== 1) throw new Error('Expected one Settings row for clinic_id ' + request.clinic_id);\nconst clinic = matches[0];\nif (!live) return [{json:{...request,...clinic}}];\nif (String(clinic.wa_phone_number_id) !== request.wa_phone_number_id) throw new Error('WhatsApp test number is not mapped to the demo clinic');\nconst day = $now.setZone(clinic.timezone).startOf('day');\nif (!day.isValid) throw new Error('Invalid clinic timezone');\nreturn [{json:{...request,...clinic,time_min:day.toISO(),time_max:day.plus({days:7}).toISO()}}];"
+      },
+      "id": "d49f0be7-6e40-43d4-bf20-0780d28b172d",
+      "name": "Resolve clinic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        2380
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Services"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "clinic_id",
+              "lookupValue": "={{ String($('Resolve clinic').first().json.clinic_id) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f7e79285-1c56-4b07-aac3-3b7fc736e80b",
+      "name": "Read Services",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        2380
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "FAQ"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "clinic_id",
+              "lookupValue": "={{ String($('Resolve clinic').first().json.clinic_id) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "77a3a0ae-4dad-41a8-bedc-adc038c60fa4",
+      "name": "Read FAQ",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        2380
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $('Resolve clinic').first().json;\nconst clinicId = String(c.clinic_id);\nconst forClinic = items => items.map(item => item.json).filter(row => String(row.clinic_id) === clinicId);\nconst services = forClinic($('Read Services').all()).map(({service, duration_min, price, description}) => ({service,duration_min,price,currency:c.currency,description}));\nconst faq = forClinic($input.all()).map(({question,answer}) => ({question,answer}));\nif (!services.length || !faq.length) throw new Error('Missing clinic knowledge for ' + clinicId);\nconst knowledge = {clinic_id:clinicId,clinic_name:c.clinic_name,address:c.address,hours:c.hours,timezone:c.timezone,language:c.language,services,faq};\nreturn [{json:{knowledge,clinic_id:clinicId,calendar_id:c.calendar_id || null,timezone:c.timezone,time_min:c.time_min,time_max:c.time_max,message_text:c.message_text,session_key:clinicId + ':' + c.patient_id}}];"
+      },
+      "id": "d514028d-4cf3-4146-a9ab-026509d36796",
+      "name": "Prepare clinic context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        2380
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const context = $input.first().json;\nif (!context.calendar_id) return [];\nreturn [{json:context}];"
+      },
+      "id": "2d00c3cb-83a2-4992-8be2-75bf2f86a17d",
+      "name": "Require demo calendar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        2540
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "calendar",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.calendar_id }}"
+        },
+        "timeMin": "={{ $json.time_min }}",
+        "timeMax": "={{ $json.time_max }}",
+        "options": {
+          "outputFormat": "raw",
+          "timezone": {
+            "__rl": true,
+            "value": "={{ $json.timezone }}",
+            "mode": ""
+          }
+        }
+      },
+      "id": "9d21f1a9-f3b8-40ac-952a-3386e2d377c6",
+      "name": "Read Calendar FreeBusy",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        960,
+        2540
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const context = $('Prepare clinic context').first().json;\nconst response = $input.first().json;\nconst calendar = response.calendars?.[context.calendar_id];\nif (!calendar || calendar.errors?.length || !Array.isArray(calendar.busy)) throw new Error('Calendar did not return a valid FreeBusy response');\nreturn [{json:{...context,busy:calendar.busy}}];"
+      },
+      "id": "218be27a-b521-478d-bb2a-cb2d7437f7af",
+      "name": "Verify busy windows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        2540
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message_text }}",
+        "options": {
+          "systemMessage": "You are the WhatsApp assistant for the demo clinic returned by get_clinic_info. Reply in English in at most three sentences. Use only tool facts about the clinic, prices and hours. Never provide medical advice or claim an appointment or handoff was completed unless its tool confirms success. If information is unavailable, say so and offer to contact the clinic team. For free slots, ask for the exact service and local day if missing, then call check_availability with YYYY-MM-DD | exact service name. Offer up to three returned slots. A slot offer does not create an appointment. For requests about occupied intervals call the tool with busy. Booking and handoff tools return a disabled status.",
+          "maxIterations": 3,
+          "returnIntermediateSteps": true
+        }
+      },
+      "id": "03ab1cec-af04-4781-b48f-50662c177c5b",
+      "name": "Clinic AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        480,
+        2540
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.session_key }}",
+        "contextWindowLength": 10
+      },
+      "id": "a1010daf-9f02-4861-b0be-506896a9db9f",
+      "name": "Clinic session memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        480,
+        2740
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read the resolved clinic profile, services, prices and FAQ. This tool is restricted to the clinic for this execution.",
+        "jsCode": "const context = $('Verify busy windows').first().json; return JSON.stringify(context.knowledge ?? { error: 'Clinic knowledge unavailable' });"
+      },
+      "id": "68c568e4-d518-47bd-83a6-8b2bdb2d44c4",
+      "name": "get_clinic_info",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        600,
+        2740
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Find up to three available slots inside clinic hours using the exact service duration. Pass YYYY-MM-DD | exact service name. Pass busy to read the verified busy intervals. Dates are in the clinic timezone.",
+        "jsCode": "function availableSlots(context, date, requestedService, nowMs = Date.now()) {\n  const { knowledge, time_min, time_max, timezone, busy } = context;\n  const names = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];\n  const schedule = String(knowledge.hours).match(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:[-–](Mon|Tue|Wed|Thu|Fri|Sat|Sun))? ([0-2]\\d:[0-5]\\d)[-–]([0-2]\\d:[0-5]\\d)$/);\n  const windowStart = Date.parse(time_min);\n  const windowEnd = Date.parse(time_max);\n  if (!schedule || !Array.isArray(busy) || !(windowEnd > windowStart)) throw new Error('Invalid hours or unverified calendar window');\n  const byName = knowledge.services.filter(s => s.service.trim().toLowerCase() === String(requestedService).trim().toLowerCase());\n  if (byName.length !== 1) throw new Error('Select one exact service from the clinic services');\n  const service = byName[0];\n  const duration = Number(service.duration_min);\n  if (!Number.isInteger(duration) || duration < 1 || duration > 480) throw new Error('Invalid service duration');\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error('Date must be YYYY-MM-DD');\n  const base = Date.parse(date + 'T00:00:00Z');\n  if (!Number.isFinite(base) || new Date(base).toISOString().slice(0,10) !== date) throw new Error('Invalid calendar date');\n  const zone = new Intl.DateTimeFormat('en-GB', {timeZone:timezone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit',minute:'2-digit',hourCycle:'h23'});\n  function parts(ms) {\n    return Object.fromEntries(zone.formatToParts(ms).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));\n  }\n  function toLocalEpoch(minutes) {\n    const target = base + minutes * 60000;\n    let utc = target;\n    for (let i=0;i<3;i++) {\n      const p=parts(utc);\n      const wall = Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);\n      if (wall === target) return utc;\n      utc += target - wall;\n    }\n    throw new Error('Unable to resolve local time in ' + timezone);\n  }\n  const startDay = toLocalEpoch(0);\n  const endDay = toLocalEpoch(1440);\n  if (startDay < windowStart || endDay > windowEnd) throw new Error('Date is outside the verified calendar window');\n  const weekday = (new Date(base).getUTCDay() + 6) % 7;\n  const first = names.indexOf(schedule[1]);\n  const last = names.indexOf(schedule[2] || schedule[1]);\n  const openToday = (weekday-first+7)%7 <= (last-first+7)%7;\n  const minute = x => Number(x.slice(0,2))*60+Number(x.slice(3,5));\n  const start = minute(schedule[3]), end = minute(schedule[4]);\n  if (!(start < end && end <= 1440)) throw new Error('Unsupported clinic hours');\n  const booked = busy.map(({start,end}) => ({start:Date.parse(start),end:Date.parse(end)}));\n  if (booked.some(x=>!(x.end>x.start))) throw new Error('Malformed calendar busy interval');\n  const candidates = [];\n  if (openToday) {\n    for (let m=start;m+duration<=end;m+=30) {\n      const from=toLocalEpoch(m);\n      const to=from+duration*60000;\n      if (from <= nowMs || to > toLocalEpoch(end)) continue;\n      const iso=ms=>new Date(ms).toISOString();\n      const label=ms=>{const p=parts(ms);return p.hour+':'+p.minute;};\n      candidates.push({start:iso(from),end:iso(to),local:label(from)+'–'+label(to),free:!booked.some(b=>from<b.end&&to>b.start)});\n    }\n  }\n  return {date, timezone, service:service.service, duration_min:duration, candidates, slots:candidates.filter(s=>s.free).slice(0,3)};\n}\nconst context = $('Verify busy windows').first().json;\nconst raw = typeof query === 'string' ? query.trim() : '';\nif (/^busy(?: intervals| windows)?$/i.test(raw)) {\n  return JSON.stringify({timezone:context.timezone,time_min:context.time_min,time_max:context.time_max,busy:context.busy});\n}\nconst match = raw.match(/^(\\d{4}-\\d{2}-\\d{2})\\s*\\|\\s*(.+)$/);\nif (!match) return JSON.stringify({error:'Use YYYY-MM-DD | exact clinic service to find free slots, or busy for busy intervals.'});\ntry {\n  const {date,timezone,service,duration_min,slots}=availableSlots(context,match[1],match[2]);\n  return JSON.stringify({date,timezone,service,duration_min,slots});\n} catch (error) {\n  return JSON.stringify({error:error.message});\n}\n"
+      },
+      "id": "4663e10d-cd75-458a-ad7a-a0180f66227b",
+      "name": "check_availability",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        720,
+        2740
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read-only test guard. Returns a disabled status and does not create appointments.",
+        "jsCode": "return JSON.stringify({ok:false,code:'BOOKING_DISABLED',message:'Appointment creation is disabled for this demo run.'});"
+      },
+      "id": "2664d675-242f-4f6f-9b3e-20b697ac0576",
+      "name": "create_booking",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        840,
+        2740
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read-only test guard. Returns a disabled status. The assistant may offer to contact the team but cannot claim handoff succeeded.",
+        "jsCode": "return JSON.stringify({ok:false,code:'HANDOFF_DISABLED',message:'No handoff or notification was sent.'});"
+      },
+      "id": "31fb68c8-8e45-4914-97e3-534d69dc60ca",
+      "name": "handoff_to_human",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        960,
+        2740
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Clinic data and Haiku\n**Run demo data checks** exercises the same read-only Google nodes without sending to WhatsApp. Haiku uses a 160-token output limit per call. Booking and handoff tools return a disabled status.",
+        "height": 135,
+        "width": 1540,
+        "color": 5
+      },
+      "id": "8760a772-0192-4ecc-86cd-8a2eaa944833",
+      "name": "Demo data notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        3300
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-haiku-4-5-20251001",
+          "mode": "list",
+          "cachedResultName": "Claude Haiku 4.5"
+        },
+        "options": {
+          "maxTokensToSample": 160
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.6,
+      "position": [
+        360,
+        2740
+      ],
+      "id": "46556f22-1555-45a3-bfec-459e0762890f",
+      "name": "Anthropic Chat Model",
+      "credentials": {
+        "anthropicApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2dafde62-f1cc-4709-abd6-8b8ff4d58b13",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "AI_TEST",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c3f9d05d-8647-4161-9743-29843a3d79be",
+      "name": "Route AI_TEST",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nif (input.mode !== 'AI_TEST' || input.booking_intent !== false) return [];\nreturn [{json:{clinic_id:'1',patient_id:input.patient_phone,wa_phone_number_id:input.wa_phone_number_id,message_text:input.message_text.slice(0,700),message_id:input.message_id}}];"
+      },
+      "id": "f943d99a-ab8b-4dc0-b04a-3d9a06d0f61b",
+      "name": "Prepare WhatsApp AI_TEST",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        2380
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "if (!$('Prepare WhatsApp AI_TEST').isExecuted) return [];\nconst request = $('Prepare WhatsApp AI_TEST').first().json;\nconst text = $input.first().json.output;\nif (typeof text !== 'string' || !text.trim()) throw new Error('AI_TEST did not return a text reply');\nreturn [{json:{wa_phone_number_id:request.wa_phone_number_id,patient_phone:request.patient_id,message_text:text.trim().slice(0,4096)}}];"
+      },
+      "id": "845ca566-54fe-4d1c-a059-8f640d56f755",
+      "name": "Prepare AI_TEST reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        2540
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:{\n  clinic_id:'1', date:'2026-12-21', service:'Cleaning',\n  offered_start:'2026-12-21T10:30:00+07:00', patient_name:'Demo Patient',\n  patient_phone:'+12025550119', patient_ref:'demo119',\n  confirmation_text:'', allow_demo_write:false,\n}}];"
+      },
+      "name": "Demo booking fixture",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        3100
+      ],
+      "id": "e9cf1121-6482-48c5-a9d0-7f665dbbcd05"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Settings"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "clinic_id",
+              "lookupValue": "={{ $json.clinic_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Booking — Read Settings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        0,
+        1260
+      ],
+      "id": "4d72cf71-213a-4d7e-9371-26990a58fbdb",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const fromWhatsApp=$('Resolve WhatsApp booking request').isExecuted;\nconst input = $(fromWhatsApp?'Resolve WhatsApp booking request':'Demo booking fixture').first().json;\nconst matches = $input.all().map(i=>i.json).filter(x=>String(x.clinic_id)===input.clinic_id);\nif (matches.length !== 1) throw new Error('Expected the one demo clinic');\nconst clinic = matches[0];\nif (input.clinic_id !== '1' || clinic.calendar_id !== \"<DEMO_CALENDAR_ID>\" || clinic.timezone !== 'Asia/Bangkok') throw new Error('Only the Bangkok demo calendar is allowed');\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(input.date)) throw new Error('Expected YYYY-MM-DD');\nconst day=Date.parse(input.date+'T00:00:00Z');\nif (!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==input.date) throw new Error('Invalid booking date');\nconst next=new Date(day+86400000).toISOString().slice(0,10);\nreturn [{json:{...input,clinic:{clinic_id:input.clinic_id,calendar_id:clinic.calendar_id,hours:clinic.hours,timezone:clinic.timezone},\n  time_min:input.date+'T00:00:00+07:00',time_max:next+'T00:00:00+07:00'}}];"
+      },
+      "name": "Booking — Validate demo calendar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1260
+      ],
+      "id": "c07eefe3-1807-45df-84f6-974c6d915465"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Services"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "clinic_id",
+              "lookupValue": "={{ $json.clinic_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Booking — Read Services",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        480,
+        1260
+      ],
+      "id": "a7a89c8f-277f-4938-b290-7be52e896448",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const setup = $('Booking — Validate demo calendar').first().json;\nconst services = $input.all().map(i=>i.json).filter(r=>String(r.clinic_id)===setup.clinic_id).map(r=>({service:r.service,duration_min:r.duration_min}));\nif (!services.length) throw new Error('No demo services returned');\nreturn [{json:{...setup,calendar_id:setup.clinic.calendar_id,timezone:setup.clinic.timezone,knowledge:{hours:setup.clinic.hours,services}}}];"
+      },
+      "name": "Booking — Prepare day query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        1260
+      ],
+      "id": "5acd51df-aaf5-4034-81f5-4c33fa34e76e"
+    },
+    {
+      "parameters": {
+        "resource": "calendar",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.calendar_id }}"
+        },
+        "timeMin": "={{ $json.time_min }}",
+        "timeMax": "={{ $json.time_max }}",
+        "options": {
+          "outputFormat": "raw",
+          "timezone": {
+            "__rl": true,
+            "mode": "id",
+            "value": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "name": "Booking — Recheck FreeBusy",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        960,
+        1260
+      ],
+      "id": "f9bdde75-292b-4199-a178-1213937a6cd7",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function availableSlots(context, date, requestedService, nowMs = Date.now()) {\n  const { knowledge, time_min, time_max, timezone, busy } = context;\n  const names = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];\n  const schedule = String(knowledge.hours).match(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:[-–](Mon|Tue|Wed|Thu|Fri|Sat|Sun))? ([0-2]\\d:[0-5]\\d)[-–]([0-2]\\d:[0-5]\\d)$/);\n  const windowStart = Date.parse(time_min);\n  const windowEnd = Date.parse(time_max);\n  if (!schedule || !Array.isArray(busy) || !(windowEnd > windowStart)) throw new Error('Invalid hours or unverified calendar window');\n  const byName = knowledge.services.filter(s => s.service.trim().toLowerCase() === String(requestedService).trim().toLowerCase());\n  if (byName.length !== 1) throw new Error('Select one exact service from the clinic services');\n  const service = byName[0];\n  const duration = Number(service.duration_min);\n  if (!Number.isInteger(duration) || duration < 1 || duration > 480) throw new Error('Invalid service duration');\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error('Date must be YYYY-MM-DD');\n  const base = Date.parse(date + 'T00:00:00Z');\n  if (!Number.isFinite(base) || new Date(base).toISOString().slice(0,10) !== date) throw new Error('Invalid calendar date');\n  const zone = new Intl.DateTimeFormat('en-GB', {timeZone:timezone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit',minute:'2-digit',hourCycle:'h23'});\n  function parts(ms) {\n    return Object.fromEntries(zone.formatToParts(ms).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));\n  }\n  function toLocalEpoch(minutes) {\n    const target = base + minutes * 60000;\n    let utc = target;\n    for (let i=0;i<3;i++) {\n      const p=parts(utc);\n      const wall = Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);\n      if (wall === target) return utc;\n      utc += target - wall;\n    }\n    throw new Error('Unable to resolve local time in ' + timezone);\n  }\n  const startDay = toLocalEpoch(0);\n  const endDay = toLocalEpoch(1440);\n  if (startDay < windowStart || endDay > windowEnd) throw new Error('Date is outside the verified calendar window');\n  const weekday = (new Date(base).getUTCDay() + 6) % 7;\n  const first = names.indexOf(schedule[1]);\n  const last = names.indexOf(schedule[2] || schedule[1]);\n  const openToday = (weekday-first+7)%7 <= (last-first+7)%7;\n  const minute = x => Number(x.slice(0,2))*60+Number(x.slice(3,5));\n  const start = minute(schedule[3]), end = minute(schedule[4]);\n  if (!(start < end && end <= 1440)) throw new Error('Unsupported clinic hours');\n  const booked = busy.map(({start,end}) => ({start:Date.parse(start),end:Date.parse(end)}));\n  if (booked.some(x=>!(x.end>x.start))) throw new Error('Malformed calendar busy interval');\n  const candidates = [];\n  if (openToday) {\n    for (let m=start;m+duration<=end;m+=30) {\n      const from=toLocalEpoch(m);\n      const to=from+duration*60000;\n      if (from <= nowMs || to > toLocalEpoch(end)) continue;\n      const iso=ms=>new Date(ms).toISOString();\n      const label=ms=>{const p=parts(ms);return p.hour+':'+p.minute;};\n      candidates.push({start:iso(from),end:iso(to),local:label(from)+'–'+label(to),free:!booked.some(b=>from<b.end&&to>b.start)});\n    }\n  }\n  return {date, timezone, service:service.service, duration_min:duration, candidates, slots:candidates.filter(s=>s.free).slice(0,3)};\n}\nconst input=$('Booking — Prepare day query').first().json;\nconst response=$input.first().json;\nconst calendar=response.calendars?.[input.calendar_id];\nif (!calendar||calendar.errors?.length||!Array.isArray(calendar.busy)) throw new Error('Calendar availability could not be verified');\nif (Date.parse(response.timeMin)!==Date.parse(input.time_min)||Date.parse(response.timeMax)!==Date.parse(input.time_max)) throw new Error('FreeBusy response did not match the requested day');\nconst result=availableSlots({...input,busy:calendar.busy},input.date,input.service);\nconst preferred=result.candidates.find(slot=>Date.parse(slot.start)===Date.parse(input.offered_start));\nif (!preferred) return [{json:{...result,candidates:undefined,decision:'INVALID_OR_CLOSED_SLOT',permit_write:false}}];\nif (input.patient_phone!=='+12025550119'||input.patient_name!=='Demo Patient'||input.patient_ref!=='demo119') throw new Error('Only the synthetic booking fixture is allowed');\nconst booking_id='b05c1'+Date.parse(preferred.start).toString(32);\nconst serviceKey=result.service.toLowerCase().replace(/[^a-z0-9]+/g,'-');\nconst isWhatsApp=input.source==='whatsapp_booking_demo';\nconst manualConfirmation='CONFIRM '+booking_id+' '+serviceKey+' '+input.patient_ref;\nconst confirmed=isWhatsApp\n  ? input.confirmation_verified===true && Number.isInteger(input.offer_id) && input.offer_id>0 && Date.parse(input.offered_end)===Date.parse(preferred.end)\n  : input.confirmation_text.trim()===manualConfirmation;\nconst confirmation=isWhatsApp&&confirmed ? 'WhatsApp demo offer '+input.offer_id+' '+booking_id : manualConfirmation;\nconst decision=!preferred.free?'SLOT_BUSY':!confirmed?'AWAITING_CONFIRMATION':!input.allow_demo_write?'CONFIRMED_PREVIEW':'CONFIRMED_FOR_DEMO_WRITE';\nreturn [{json:{...input,service:result.service,timezone:result.timezone,slots:result.slots,preferred,booking_id,confirmation,decision,\n  permit_write:confirmed&&input.allow_demo_write===true}}];"
+      },
+      "name": "Booking — Offer slots and verify confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1260
+      ],
+      "id": "9c69d6f0-ebfa-4d71-af69-2c5110634f94"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3019c090-316e-4dba-a117-000000000908",
+              "leftValue": "={{ $json.permit_write }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Booking — Confirmed demo write?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        1260
+      ],
+      "id": "26800e26-98aa-4622-8d63-62c48c4ffd68"
+    },
+    {
+      "parameters": {
+        "jsCode": "const {decision,slots,preferred,confirmation,timezone}=$input.first().json;\nreturn [{json:{decision,timezone,slots,selected:preferred??null,confirmation_required:confirmation??null,writes_performed:false}}];"
+      },
+      "name": "Booking — Read-only preview",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        1420
+      ],
+      "id": "5e6bf3a0-38b7-461f-bd93-ec68f7405ca8"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent($json.calendar_id) + '/events/' + encodeURIComponent($json.booking_id) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "name": "Booking — Find existing event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        1820
+      ],
+      "id": "a3e05642-6ab4-4f7e-86f2-35e2a21fe598",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const plan=$('Booking — Offer slots and verify confirmation').first().json;\nif (!plan.permit_write) throw new Error('Explicit demo confirmation is required');\nconst response=$input.first().json;\nif (response.statusCode===404) {\n  if (!plan.preferred.free) throw new Error('The offered slot is now busy');\n  const payload={id:plan.booking_id,summary:'DEMO — '+plan.service,\n    start:{dateTime:plan.preferred.start,timeZone:plan.timezone},end:{dateTime:plan.preferred.end,timeZone:plan.timezone},\n    transparency:'opaque',reminders:{useDefault:false,overrides:[]},\n    extendedProperties:{private:{confirmation:plan.confirmation}}};\n  return [{json:{...plan,needs_creation:true,calendar_body:JSON.stringify(payload)}}];\n}\nconst event=response.body;\nif (response.statusCode!==200 || event?.status==='cancelled' || event?.id!==plan.booking_id ||\n    event?.extendedProperties?.private?.confirmation!==plan.confirmation ||\n    Date.parse(event.start?.dateTime)!==Date.parse(plan.preferred.start) ||\n    Date.parse(event.end?.dateTime)!==Date.parse(plan.preferred.end)) throw new Error('Existing calendar event could not be matched to this confirmation');\nreturn [{json:{...plan,needs_creation:false,event}}];"
+      },
+      "name": "Booking — Check existing event or free slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1820
+      ],
+      "id": "256292dd-77c6-4ab3-9df1-51432e56e01e",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3019c090-316e-4dba-a117-000000000912",
+              "leftValue": "={{ $json.needs_creation }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Booking — New event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        1820
+      ],
+      "id": "2c56adba-0dad-4d3b-bd88-7f0c77c6078b"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent($json.calendar_id) + '/events?sendUpdates=none' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleCalendarOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.calendar_body }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "name": "Booking — Create demo event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        1820
+      ],
+      "id": "2d16607d-fe4c-4460-b7d3-b2351abf3567",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const plan=$('Booking — Offer slots and verify confirmation').first().json;\nconst reply=$input.first().json;\nconst event=reply.event??reply.body;\nif (!plan.permit_write || (reply.statusCode && ![200,201].includes(reply.statusCode)) ||\n    event?.id!==plan.booking_id || event?.status==='cancelled' ||\n    event?.extendedProperties?.private?.confirmation!==plan.confirmation ||\n    Date.parse(event.start?.dateTime)!==Date.parse(plan.preferred.start) ||\n    Date.parse(event.end?.dateTime)!==Date.parse(plan.preferred.end)) throw new Error('Calendar did not confirm the intended demo event');\n// start_time stays in UTC for machines; start_local is the clinic's local time (+07:00) for people.\nconst startLocal=new Date(Date.parse(plan.preferred.start)+7*3600000).toISOString().slice(0,16).replace('T',' ');\nreturn [{json:{booking_id:plan.booking_id,clinic_id:plan.clinic_id,patient_phone:plan.patient_phone,\n  patient_name:plan.patient_display_name||plan.patient_name,service:plan.service,start_time:plan.preferred.start,start_local:startLocal,status:'confirmed'}}];"
+      },
+      "name": "Booking — Verify event and prepare Bookings row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        1820
+      ],
+      "id": "716ccd29-befd-4498-93fc-8060e5884632"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Bookings"
+        },
+        "columns": {
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false,
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "booking_id"
+          ],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": true,
+              "display": true,
+              "displayName": "booking_id",
+              "id": "booking_id",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "clinic_id",
+              "id": "clinic_id",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "patient_phone",
+              "id": "patient_phone",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "patient_name",
+              "id": "patient_name",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "service",
+              "id": "service",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "start_time",
+              "id": "start_time",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "start_local",
+              "id": "start_local",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "status",
+              "id": "status",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reminder_24h_sent",
+              "id": "reminder_24h_sent",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reminder_2h_sent",
+              "id": "reminder_2h_sent",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "booking_id": "={{ $json.booking_id }}",
+            "clinic_id": "={{ $json.clinic_id }}",
+            "patient_name": "={{ $json.patient_name }}",
+            "patient_phone": "={{ $json.patient_phone }}",
+            "service": "={{ $json.service }}",
+            "start_local": "={{ $json.start_local }}",
+            "start_time": "={{ $json.start_time }}",
+            "status": "={{ $json.status }}"
+          }
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "name": "Booking — Upsert Bookings by ID",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1200,
+        1820
+      ],
+      "id": "82f11968-a070-490e-9e8b-94896fbae908",
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const expected=$('Booking — Verify event and prepare Bookings row').first().json;\nconst result=$input.all().map(i=>i.json).find(row=>row.booking_id===expected.booking_id && row.status==='confirmed');\nif (!result) throw new Error('Bookings write was not confirmed. Keep the same confirmation and rerun to reconcile the existing Calendar event.');\nreturn [{json:{status:'confirmed',booking_id:expected.booking_id,service:expected.service,start_time:expected.start_time}}];"
+      },
+      "name": "Booking — Confirm both records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        1820
+      ],
+      "id": "0295ef4e-919a-4e2e-b3fd-c8b9c37ab6a2"
+    },
+    {
+      "parameters": {
+        "content": "## Demo booking · manual only\nExecute **Booking — Read-only preview** to read live availability. Demo writes require `allow_demo_write = true` and the exact confirmation for the selected slot. Calendar event ID and Bookings key are shared to reconcile a partial write. This lane has no WhatsApp connection.",
+        "height": 125,
+        "width": 1830,
+        "color": 4
+      },
+      "name": "Read-only booking sandbox note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        480,
+        3300
+      ],
+      "id": "b0e37c43-ff31-46a3-b90a-204cc3de6436"
+    },
+    {
+      "parameters": {
+        "jsCode": "const catalog=$input.all().map(i=>i.json).filter(r=>r.service&&String(r.clinic_id)==='1');\nconst inbound=$('Bot active?').first().json;\nif(inbound.mode!=='AI_TEST'||inbound.wa_phone_number_id!=='<WA_PHONE_NUMBER_ID>') return [];\nconst text=String(inbound.message_text??'').trim().replace(/[‘’]/g,\"'\").replace(/\\s+/g,' ');\nconst t=text.replace(/[.!?]+$/,'');\nconst MON=['january','february','march','april','may','june','july','august','september','october','november','december'];\nconst DAY=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];\nconst bk=new Date(Date.now()+7*3600000);\nconst todayMs=Date.UTC(bk.getUTCFullYear(),bk.getUTCMonth(),bk.getUTCDate());\nconst iso=ms=>new Date(ms).toISOString().slice(0,10);\nconst pad=n=>String(n).padStart(2,'0');\nfunction parseDate(s){\n  let m=s.match(/\\b(\\d{4})-(\\d{2})-(\\d{2})\\b/);\n  if(m) return m[0];\n  const mon='(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';\n  const pick=x=>MON.findIndex(n=>n.startsWith(x.slice(0,3)));\n  let mi,d;\n  if((m=s.match(new RegExp('\\\\b'+mon+'\\\\.? (\\\\d{1,2})(?:st|nd|rd|th)?\\\\b','i')))){mi=pick(m[1].toLowerCase());d=+m[2];}\n  else if((m=s.match(new RegExp('\\\\b(\\\\d{1,2})(?:st|nd|rd|th)? (?:of )?'+mon+'\\\\b','i')))){mi=pick(m[2].toLowerCase());d=+m[1];}\n  if(mi!==undefined){\n    const y=bk.getUTCFullYear();const ms=Date.UTC(y,mi,d);\n    if(new Date(ms).getUTCMonth()!==mi||d<1) return 'invalid';\n    return iso(ms);\n  }\n  if(/\\bday after tomorrow\\b/i.test(s)) return iso(todayMs+2*86400000);\n  if(/\\btomorrow\\b/i.test(s)) return iso(todayMs+86400000);\n  if(/\\btoday\\b/i.test(s)) return iso(todayMs);\n  if((m=s.match(/\\b(?:next |on |this )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\\b/i))){\n    const w=DAY.indexOf(m[1].toLowerCase());const cur=new Date(todayMs).getUTCDay();\n    let diff=(w-cur+7)%7; if(diff===0) diff=7;\n    return iso(todayMs+diff*86400000);\n  }\n  return null;\n}\nfunction parseTime(s){\n  const x=s.replace(/\\d{4}-\\d{2}-\\d{2}/,' ');\n  let m=x.match(/\\b([01]?\\d|2[0-3]):([0-5]\\d)\\s*(am|pm)?\\b/i);\n  let h,mi;\n  if(m){h=+m[1];mi=+m[2];const ap=(m[3]||'').toLowerCase();if(ap){if(h<1||h>12) return 'invalid';if(ap==='pm'&&h<12)h+=12;if(ap==='am'&&h===12)h=0;}}\n  else if((m=x.match(/\\b(1[0-2]|0?[1-9])\\s*(am|pm)\\b/i))){h=+m[1];mi=0;const ap=m[2].toLowerCase();if(ap==='pm'&&h<12)h+=12;if(ap==='am'&&h===12)h=0;}\n  else return null;\n  return pad(h)+':'+pad(mi);\n}\nconst normS=x=>String(x).toLowerCase().replace(/[-_]/g,' ').replace(/\\s+/g,' ').trim();\nconst escR=x=>x.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&');\nfunction parseService(s){\n  const l=' '+normS(s)+' ';\n  let best=null,bl=0;\n  for(const r of catalog){\n    const terms=[r.service].concat(String(r.keywords||'').split(/[,;]/)).map(normS).filter(Boolean);\n    for(const t of terms){\n      if(t.length>bl&&new RegExp('(?:^|[^a-z0-9])'+escR(t)+'(?:s|es)?(?:$|[^a-z0-9])').test(l)){best=r.service;bl=t.length;}\n    }\n  }\n  return best;\n}\nconst serviceList=()=>Array.from(new Set(catalog.map(r=>r.service))).join(', ');\nfunction cleanName(raw){\n  if(!raw) return '';\n  let n=raw.trim().replace(/[.,!?]+$/,'').replace(/\\s+/g,' ');\n  if(!/^[A-Za-z][A-Za-z'-]*(?: [A-Za-z][A-Za-z'-]*){0,2}$/.test(n)||n.length<2||n.length>40) return '';\n  if(/^(yes|ok|okay|please|thanks|thank you|confirm|cleaning|tomorrow|today)$/i.test(n)) return '';\n  return n.split(' ').map(w=>/[A-Z]/.test(w.slice(1))?w:w[0].toUpperCase()+w.slice(1).toLowerCase()).join(' ');\n}\nconst nameRe=/(?:\\bmy name is|\\bname is|\\bname:|\\bunder the name|\\bfor|[,;-])\\s*([A-Za-z][A-Za-z'-]*(?: [A-Za-z][A-Za-z'-]*){0,2})\\s*$/i;\nconst confirmRe=/^(?:yes\\b[,.!\\s-]*)?(?:i\\s+)?confirm\\b(.*)$/i;\nconst sender=inbound.patient_phone, wid=inbound.wa_phone_number_id;\nconst offer_key='natural|1|'+wid+'|'+sender;\nconst base={sender,wa_phone_number_id:wid,source_message_id:inbound.message_id,offer_key};\nconst cm=t.match(confirmRe);\nif(cm){\n  const rest=cm[1]||'';\n  const date=parseDate(rest), time=parseTime(rest);\n  const nm=rest.match(nameRe);\n  return [{json:{booking_intent:true,...base,is_confirm:true,accepted:true,\n    confirm_slot:date&&date!=='invalid'&&time&&time!=='invalid'?date+'T'+time+':00+07:00':null,\n    confirm_service:parseService(rest),patient_display_name:nm?cleanName(nm[1]):'',message_text:''}}];\n}\nconst isQuestion=/^(?:how|what|where|why|when|which|who|do you|does|is |are |can you tell)\\b/i.test(t);\nconst bookingIntent=!isQuestion&&/\\b(?:book|reserve)\\b|\\bschedule (?:a|an|my)\\b|\\bmake (?:an? )?appointment\\b/i.test(t);\nif(!bookingIntent) return [{json:{...inbound,booking_intent:false}}];\nconst date=parseDate(t), time=parseTime(t), service=parseService(t);\nconst nm=t.match(/(?:\\bmy name is|\\bname is|\\bunder the name|\\bfor)\\s+([A-Za-z][A-Za-z'-]*(?: [A-Za-z][A-Za-z'-]*){0,2})\\s*$/i);\nconst example=\"For example: Book a cleaning on December 24 at 13:00.\";\nlet problem='';\nif(!service) problem='Which service would you like? We offer '+serviceList()+'.';\nelse if(date==='invalid') problem='I could not read that date.';\nelse if(!date) problem='Which day would you like?';\nelse if(time==='invalid') problem='I could not read that time.';\nelse if(!time) problem='What time would you like?';\nif(problem) return [{json:{booking_intent:true,...base,is_confirm:false,accepted:false,message_text:problem+' '+example}}];\nreturn [{json:{booking_intent:true,...base,is_confirm:false,accepted:true,service,date,offered_start:date+'T'+time+':00+07:00',\n  patient_display_name:nm?cleanName(nm[1]):'',message_text:''}}];"
+      },
+      "name": "Parse WhatsApp demo booking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        840
+      ],
+      "id": "7e30721b-d049-4707-a1f7-729452262e66"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "db182805-ae4a-4ea8-8bca-000000000002",
+              "leftValue": "={{ $json.is_confirm }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "WhatsApp confirmation command?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        840
+      ],
+      "id": "28515757-3108-461f-b20f-dc8f95fa3d8e"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input=$('Parse WhatsApp demo booking').first().json;\nconst rows=$input.all().map(item=>item.json).filter(row=>row.offer);\nconst row=rows.length===1?rows[0]:{};\nlet offer;\ntry { if(row.offer) offer=JSON.parse(row.offer); } catch {}\nconst valid=input.is_confirm===true && !!offer && Number.isInteger(Number(row.id)) && Number(row.id)>0 &&\n  row.offer_key===input.offer_key && offer.offer_key===input.offer_key && offer.clinic_id==='1' &&\n  offer.sender===input.sender && offer.wa_phone_number_id===input.wa_phone_number_id &&\n  typeof input.source_message_id==='string' && input.source_message_id!==offer.source_message_id &&\n  Date.parse(offer.expires_at)>Date.now() && Date.parse(offer.offered_start)>Date.now() &&\n  Number.isFinite(Date.parse(offer.offered_end)) && typeof offer.service==='string';\nconst mismatch=valid&&((input.confirm_slot&&Date.parse(input.confirm_slot)!==Date.parse(offer.offered_start))||(input.confirm_service&&input.confirm_service!==offer.service));\nconst name=valid?(input.patient_display_name||offer.patient_display_name||''):'';\nconst accepted=valid&&!mismatch&&!!name;\nconst mons=['January','February','March','April','May','June','July','August','September','October','November','December'];\nconst label=valid?(()=>{const d=offer.offered_start;return mons[+d.slice(5,7)-1]+' '+(+d.slice(8,10))+' at '+offer.local.split('–')[0];})():'';\nlet message_text='';\nif(!valid) message_text='There is no valid offer for that slot on this number. Please request the slot again.';\nelse if(mismatch) message_text='That does not match your current offer ('+offer.service+', '+label+'). Reply Yes, I confirm to book it, or request another time. No appointment was made.';\nelse if(!name) message_text='To finish booking, please reply: Yes, I confirm, my name is <your name>. Your offer ('+offer.service+', '+label+') is held for a few more minutes.';\nreturn [{json:{...input,accepted,offer:accepted?offer:null,offer_id:accepted?Number(row.id):null,patient_display_name:accepted?name:'',message_text:accepted?'':message_text}}];"
+      },
+      "name": "Verify WhatsApp offer binding",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        840
+      ],
+      "id": "32d84194-4c5b-4076-bad9-64fdf72a809e"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "db182805-ae4a-4ea8-8bca-000000000006",
+              "leftValue": "={{ $json.accepted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "WhatsApp booking input valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        840
+      ],
+      "id": "ae72c2a4-5f9b-4f1d-8c99-d1e7ae6e3756"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cmd=$input.first().json;\nif (!cmd.accepted || (cmd.is_confirm&&!cmd.offer)) return [];\nconst offered_start=cmd.is_confirm?cmd.offer.offered_start:cmd.offered_start;\nconst service=cmd.is_confirm?cmd.offer.service:cmd.service;\nreturn [{json:{source:'whatsapp_booking_demo',clinic_id:'1',date:offered_start.slice(0,10),service,offered_start,\n  patient_phone:'+12025550119',patient_name:'Demo Patient',patient_ref:'demo119',patient_display_name:cmd.patient_display_name||'',\n  wa_sender:cmd.sender,wa_phone_number_id:cmd.wa_phone_number_id,source_message_id:cmd.source_message_id,\n  confirmation_text:'',allow_demo_write:cmd.is_confirm===true,confirmation_verified:cmd.is_confirm===true,\n  offer_id:cmd.offer_id,offered_end:cmd.offer?.offered_end??null,offer_key:cmd.offer_key}}];"
+      },
+      "name": "Resolve WhatsApp booking request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        840
+      ],
+      "id": "2491c00e-280c-4aa6-a1ec-e4ebc8d56711"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input=$('Booking — Prepare day query').first().json;\nif(input.source!=='whatsapp_booking_demo') return [];\nconst view=$input.first().json;\nconst sender=input.wa_sender;\nconst wa_phone_number_id=input.wa_phone_number_id;\nconst mons=['January','February','March','April','May','June','July','August','September','October','November','December'];\nconst days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];\nconst dd=new Date(input.date+'T12:00:00Z');\nconst dateLabel=days[dd.getUTCDay()]+', '+mons[dd.getUTCMonth()]+' '+dd.getUTCDate();\nif(input.confirmation_verified || !view.selected?.free || view.decision!=='AWAITING_CONFIRMATION') {\n  const times=(view.slots||[]).map(s=>String(s.local).split('–')[0]);\n  const why=view.decision==='SLOT_BUSY'||(view.selected&&!view.selected.free)?'That time is already taken.':'The clinic is closed or that time is not available.';\n  const alt=times.length?(' Free times on '+dateLabel+': '+times.join(', ')+'. Reply with one of them, for example: Book a '+String(input.service).toLowerCase()+' on '+mons[dd.getUTCMonth()]+' '+dd.getUTCDate()+' at '+times[0]+'.'):(' There are no free times on '+dateLabel+'. Please choose another day.');\n  return [{json:{sender,wa_phone_number_id,save_offer:false,message_text:why+alt+' No appointment was made.'}}];\n}\nconst expires_at=new Date(Date.now()+20*60*1000).toISOString();\nconst offer={clinic_id:input.clinic_id,sender,wa_phone_number_id,source_message_id:input.source_message_id,\n  service:input.service,offered_start:input.offered_start,offered_end:view.selected.end,expires_at,\n  local:view.selected.local,offer_key:input.offer_key,patient_display_name:input.patient_display_name||'',date_label:dateLabel};\nreturn [{json:{sender,wa_phone_number_id,save_offer:true,offer_key:input.offer_key,offer:JSON.stringify(offer)}}];"
+      },
+      "name": "Prepare WhatsApp offer or reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1420
+      ],
+      "id": "bbe942fc-6af4-4abc-a0eb-9900581a7b7a"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "db182805-ae4a-4ea8-8bca-000000000010",
+              "leftValue": "={{ $json.save_offer }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Save WhatsApp offer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        1420
+      ],
+      "id": "7e299b20-bdea-4712-a616-85eb0b98a4f3"
+    },
+    {
+      "parameters": {
+        "jsCode": "const saved=$input.first().json;\nconst original=$('Prepare WhatsApp offer or reply').first().json;\nif(!Number.isInteger(Number(saved.id))||Number(saved.id)<1||saved.offer_key!==original.offer_key)throw new Error('The offer was not durably stored');\nconst offer=JSON.parse(original.offer);\nconst how=offer.patient_display_name?'Yes, I confirm':'Yes, I confirm, my name is <your name>';\nreturn [{json:{sender:offer.sender,wa_phone_number_id:offer.wa_phone_number_id,\n  message_text:'A '+offer.service.toLowerCase()+' is available on '+offer.date_label+', '+offer.local+' Bangkok time. Please confirm within 20 minutes by replying: '+how+'.'}}];"
+      },
+      "name": "Format stored offer reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1420
+      ],
+      "id": "bf0b514d-0d0f-495c-8f94-648ccc51a4f1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input=$('Booking — Offer slots and verify confirmation').first().json;\nif(input.source!=='whatsapp_booking_demo') return [];\nconst result=$input.first().json;\nif(result.status!=='confirmed'||result.booking_id!==input.booking_id||!input.confirmation_verified)throw new Error('Booking not verified in both systems');\nconst repeat=$('Booking — Check existing event or free slot').first().json.needs_creation===false;\nconst mons=['January','February','March','April','May','June','July','August','September','October','November','December'];\nconst d=input.preferred.start;\nconst dl=new Date(input.date+'T12:00:00Z');\nconst when=mons[dl.getUTCMonth()]+' '+dl.getUTCDate()+', '+dl.getUTCFullYear()+', '+input.preferred.local+' Bangkok time';\nconst who=input.patient_display_name?(' for '+input.patient_display_name):'';\nreturn [{json:{sender:input.wa_sender,wa_phone_number_id:input.wa_phone_number_id,\n  message_text:repeat?('Your '+input.service.toLowerCase()+who+' on '+when+' is already confirmed. Reference: '+result.booking_id+'.')\n   :('Your '+input.service.toLowerCase()+who+' is confirmed for '+when+'. Reference: '+result.booking_id+'.')}}];"
+      },
+      "name": "Format WhatsApp booking confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        1980
+      ],
+      "id": "ddca9b04-b37f-474c-bc81-9c0064bb6516"
+    },
+    {
+      "parameters": {
+        "jsCode": "const x=$input.first().json;\nif(x.wa_phone_number_id!=='<WA_PHONE_NUMBER_ID>'||!/^\\d{7,15}$/.test(x.sender??'')||!x.message_text)throw new Error('Invalid WhatsApp demo reply');\nreturn [{json:{wa_phone_number_id:x.wa_phone_number_id,patient_phone:x.sender,message_text:x.message_text}}];"
+      },
+      "name": "WhatsApp booking reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        1980
+      ],
+      "id": "e8b6d868-462a-4e63-a44c-83f1c7b97c0b"
+    },
+    {
+      "parameters": {
+        "content": "## Booking dialog · code books, AI answers\nFree-text request (date, time, service) → availability check against Calendar → 20-minute offer held per sender → confirm with “Yes, I confirm, my name is …” → one Calendar event + one Bookings row (UTC and local time). Busy or closed slots return up to 3 alternatives. Services come from the Services sheet. Only the verified test sender can use this flow.",
+        "height": 132,
+        "width": 1140,
+        "color": 3
+      },
+      "name": "WhatsApp booking demo notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        1260
+      ],
+      "id": "4953c77b-6d56-4537-a714-4943d8ee0381"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "adf56142-1ee5-4021-a26b-62332d75a96a",
+              "leftValue": "={{ $json.booking_intent }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1f52abaa-bd17-4663-9b1d-fc9ee6afaed6",
+      "name": "Is WhatsApp booking intent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        840
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "<DATA_TABLE_ID>"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "offer_key",
+              "keyValue": "={{ $json.offer_key }}"
+            }
+          ]
+        },
+        "limit": 2
+      },
+      "id": "ba209aeb-f56b-4d74-b264-13e5f8039b8e",
+      "name": "Load matching WhatsApp offer",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        840
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "<DATA_TABLE_ID>"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "offer_key",
+              "keyValue": "={{ $json.offer_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "offer_key": "={{ $json.offer_key }}",
+            "offer": "={{ $json.offer }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "offer",
+              "displayName": "offer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "offer_key",
+              "displayName": "offer_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "83d18bb6-28e7-409e-8ed4-7aa99d05e765",
+      "name": "Save offer by sender and slot",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        1420
+      ]
+    },
+    {
+      "id": "0c6f07e2-a73e-4559-8cb1-1ca16a9c8599",
+      "name": "Format slot taken reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1980
+      ],
+      "parameters": {
+        "jsCode": "const input=$('Booking — Offer slots and verify confirmation').first().json;\nif(input.source!=='whatsapp_booking_demo') return [];\nreturn [{json:{sender:input.wa_sender,wa_phone_number_id:input.wa_phone_number_id,\n  message_text:'Sorry, that time is no longer available. No appointment was made. Please request another time, for example: Book a '+String(input.service).toLowerCase()+' on <date> at <time>.'}}];"
+      }
+    },
+    {
+      "id": "8a3dcec0-efbe-460b-b532-97fe89f6fd51",
+      "name": "Handoff — Read status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        0,
+        420
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "patient_phone",
+              "lookupValue": "={{ 'wa-'+String($json.patient_phone).slice(-4) }}"
+            },
+            {
+              "lookupColumn": "clinic_id",
+              "lookupValue": "1"
+            }
+          ]
+        },
+        "options": {},
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Handoff"
+        }
+      },
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "id": "5762d497-baad-4838-84ff-3102b2b6a943",
+      "name": "Handoff — Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        420
+      ],
+      "parameters": {
+        "jsCode": "const inbound=$('Route AI_TEST').first().json;\nconst phone='wa-'+String(inbound.patient_phone).slice(-4);\nconst rows=$input.all().map(i=>i.json).filter(r=>r.status&&String(r.patient_phone)===phone&&String(r.clinic_id)==='1');\nconst text=String(inbound.message_text||'');\nconst human=rows.some(r=>String(r.status).toLowerCase()==='human');\nconst isBook=/\\b(book|reserve|schedule|appointment)\\b/i.test(text)||/^(?:yes\\b[,.!\\s-]*)?(?:i\\s+)?confirm\\b/i.test(text);\nconst asks=/\\b(human|real person|operator|receptionist|staff member|someone from the (?:clinic|team)|speak to (?:a |someone)|talk to (?:a |someone)|call me|manager|complaint)\\b/i.test(text);\nconst route=human?'silent':(asks&&!isBook?'request':'pass');\nreturn [{json:{...inbound,route,handoff_phone:phone}}];"
+      }
+    },
+    {
+      "id": "14188cd8-cad9-4e31-9e95-0b70025ff9a7",
+      "name": "Bot active?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "a1c4f0aa-1111-4b1e-9a01-000000000001",
+              "leftValue": "={{ $json.route }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "pass"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a701a7e3-8f60-4934-a677-d1843f02b15e",
+      "name": "Handoff requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "a1c4f0aa-1111-4b1e-9a01-000000000002",
+              "leftValue": "={{ $json.route }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "request"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0bf1be73-fa18-4419-88bc-d8e9d7c59bab",
+      "name": "Handoff — Add row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        420
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "columns": {
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false,
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "patient_phone"
+          ],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": true,
+              "display": true,
+              "displayName": "patient_phone",
+              "id": "patient_phone",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "clinic_id",
+              "id": "clinic_id",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "status",
+              "id": "status",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reason",
+              "id": "reason",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "created_at",
+              "id": "created_at",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "clinic_id": "1",
+            "created_at": "={{ $now.setZone('Asia/Bangkok').toISO() }}",
+            "patient_phone": "={{ $json.handoff_phone }}",
+            "reason": "Patient asked for a person",
+            "status": "human"
+          }
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "operation": "appendOrUpdate",
+        "options": {
+          "cellFormat": "RAW"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Handoff"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "id": "014b8009-94a1-4b9a-8710-5be45fbd6eb1",
+      "name": "Format handoff reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        420
+      ],
+      "parameters": {
+        "jsCode": "const g=$('Handoff — Gate').first().json;\nreturn [{json:{sender:g.patient_phone,wa_phone_number_id:g.wa_phone_number_id,message_text:'Of course. I have passed your request to the clinic team, and a team member will contact you here. The assistant will stay quiet until the team hands the chat back.'}}];"
+      }
+    },
+    {
+      "id": "59355611-4760-473b-9826-80761d2a3788",
+      "name": "Log — Prepare inbound",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const x=$input.first().json;\nconst t=String(x.message_text||'');\nconst intent=/^(?:yes\\b[,.!\\s-]*)?(?:i\\s+)?confirm\\b/i.test(t)?'confirm':/\\b(human|real person|operator|receptionist|call me|manager|complaint)\\b/i.test(t)?'handoff':/\\b(book|reserve|schedule)\\b/i.test(t)?'booking':'question';\nreturn [{json:{timestamp:new Date().toISOString(),patient_phone:'wa-'+String(x.patient_phone).slice(-4),direction:'in',text:t.slice(0,500),intent,clinic_id:'1'}}];"
+      }
+    },
+    {
+      "id": "10fda7f0-9462-44b3-8743-bb19dc9ba451",
+      "name": "Outbound tap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "f1d7109a-4b61-49eb-8b3d-0f903520304a",
+      "name": "Log — Prepare outbound",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const x=$input.first().json;\nreturn [{json:{timestamp:new Date().toISOString(),patient_phone:'wa-'+String(x.patient_phone).slice(-4),direction:'out',text:String(x.message_text||'').slice(0,500),intent:'reply',clinic_id:'1'}}];"
+      }
+    },
+    {
+      "id": "2b0086bb-fbef-4ed5-bfea-1301e4b25ef5",
+      "name": "Log — Append",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        160
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "columns": {
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false,
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "timestamp",
+              "id": "timestamp",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "patient_phone",
+              "id": "patient_phone",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "direction",
+              "id": "direction",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "text",
+              "id": "text",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "intent",
+              "id": "intent",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "clinic_id",
+              "id": "clinic_id",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "clinic_id": "={{ $json.clinic_id }}",
+            "direction": "={{ $json.direction }}",
+            "intent": "={{ $json.intent }}",
+            "patient_phone": "={{ $json.patient_phone }}",
+            "text": "={{ $json.text }}",
+            "timestamp": "={{ $json.timestamp }}"
+          }
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "operation": "append",
+        "options": {
+          "cellFormat": "RAW"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Log"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "id": "2e71cebf-5bbe-4673-918e-3b5f53ba4103",
+      "name": "Catalog — Read Services",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        0,
+        840
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<DEMO_CLINIC_SPREADSHEET_ID>"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "clinic_id",
+              "lookupValue": "1"
+            }
+          ]
+        },
+        "options": {},
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Services"
+        }
+      },
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": null
+        }
+      }
+    },
+    {
+      "id": "b0cfac22-0429-4338-9352-c86687cdc21c",
+      "name": "Block 1 Entry and log",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -110
+      ],
+      "parameters": {
+        "color": 5,
+        "content": "## 1 · Entry & log\nWhatsApp trigger, routing, every message written to the Log sheet",
+        "height": 400,
+        "width": 1280
+      }
+    },
+    {
+      "id": "16f90b1c-db63-4e10-b458-814bd1093872",
+      "name": "Block 2 Human handoff",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        310
+      ],
+      "parameters": {
+        "color": 3,
+        "content": "## 2 · Human handoff\nStatus in the Handoff sheet: human → bot stays silent; a request for a person opens a row",
+        "height": 280,
+        "width": 1480
+      }
+    },
+    {
+      "id": "d5a52bc5-f790-4699-8883-139011ecbe13",
+      "name": "Block 3 Request parsing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        730
+      ],
+      "parameters": {
+        "color": 4,
+        "content": "## 3 · Request parsing\nServices from the sheet, date, time, service and name from free text, offer check",
+        "height": 280,
+        "width": 1960
+      }
+    },
+    {
+      "id": "45a1708e-e986-4016-b16c-d0abcce1f7bf",
+      "name": "Block 4 Slots and offer",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        1150
+      ],
+      "parameters": {
+        "color": 6,
+        "content": "## 4 · Slots & offer\nCalendar availability, up to 3 alternatives, offer held for 20 minutes",
+        "height": 460,
+        "width": 1680
+      }
+    },
+    {
+      "id": "b247d599-8c59-4d8f-99f5-06270bf948c3",
+      "name": "Block 5 Booking write",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        1710
+      ],
+      "parameters": {
+        "color": 2,
+        "content": "## 5 · Booking write\nOne Calendar event and one Bookings row, then the confirmation message",
+        "height": 460,
+        "width": 1920
+      }
+    },
+    {
+      "id": "549b2c7d-164e-44ee-b2e0-ca11f7868b0a",
+      "name": "Block 6 Answers Haiku",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        2270
+      ],
+      "parameters": {
+        "color": 7,
+        "content": "## 6 · Answers (Haiku)\nQuestions about services, prices and hours. The AI answers, it never books",
+        "height": 640,
+        "width": 1400
+      }
+    },
+    {
+      "id": "927c696d-f42c-4f7b-a833-a91e87376019",
+      "name": "Block 7 Manual checks",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        2990
+      ],
+      "parameters": {
+        "color": 1,
+        "content": "## 7 · Manual checks\nTest entries, not part of the live path",
+        "height": 260,
+        "width": 700
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate and route ECHO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and route ECHO": {
+      "main": [
+        [
+          {
+            "node": "Route AI_TEST",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run demo data checks": {
+      "main": [
+        [
+          {
+            "node": "Demo test input",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Demo booking fixture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo test input": {
+      "main": [
+        [
+          {
+            "node": "Read Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Settings": {
+      "main": [
+        [
+          {
+            "node": "Resolve clinic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve clinic": {
+      "main": [
+        [
+          {
+            "node": "Read Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Services": {
+      "main": [
+        [
+          {
+            "node": "Read FAQ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read FAQ": {
+      "main": [
+        [
+          {
+            "node": "Prepare clinic context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare clinic context": {
+      "main": [
+        [
+          {
+            "node": "Require demo calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Require demo calendar": {
+      "main": [
+        [
+          {
+            "node": "Read Calendar FreeBusy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Calendar FreeBusy": {
+      "main": [
+        [
+          {
+            "node": "Verify busy windows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify busy windows": {
+      "main": [
+        [
+          {
+            "node": "Clinic AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_clinic_info": {
+      "ai_tool": [
+        [
+          {
+            "node": "Clinic AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "check_availability": {
+      "ai_tool": [
+        [
+          {
+            "node": "Clinic AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_booking": {
+      "ai_tool": [
+        [
+          {
+            "node": "Clinic AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "handoff_to_human": {
+      "ai_tool": [
+        [
+          {
+            "node": "Clinic AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clinic session memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Clinic AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Clinic AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare WhatsApp AI_TEST": {
+      "main": [
+        [
+          {
+            "node": "Read Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clinic AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Prepare AI_TEST reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo booking fixture": {
+      "main": [
+        [
+          {
+            "node": "Booking — Read Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Read Settings": {
+      "main": [
+        [
+          {
+            "node": "Booking — Validate demo calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Validate demo calendar": {
+      "main": [
+        [
+          {
+            "node": "Booking — Read Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Read Services": {
+      "main": [
+        [
+          {
+            "node": "Booking — Prepare day query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Prepare day query": {
+      "main": [
+        [
+          {
+            "node": "Booking — Recheck FreeBusy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Recheck FreeBusy": {
+      "main": [
+        [
+          {
+            "node": "Booking — Offer slots and verify confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Offer slots and verify confirmation": {
+      "main": [
+        [
+          {
+            "node": "Booking — Confirmed demo write?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Confirmed demo write?": {
+      "main": [
+        [
+          {
+            "node": "Booking — Find existing event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Booking — Read-only preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Find existing event": {
+      "main": [
+        [
+          {
+            "node": "Booking — Check existing event or free slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Check existing event or free slot": {
+      "main": [
+        [
+          {
+            "node": "Booking — New event?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format slot taken reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — New event?": {
+      "main": [
+        [
+          {
+            "node": "Booking — Create demo event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Booking — Verify event and prepare Bookings row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Create demo event": {
+      "main": [
+        [
+          {
+            "node": "Booking — Verify event and prepare Bookings row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Verify event and prepare Bookings row": {
+      "main": [
+        [
+          {
+            "node": "Booking — Upsert Bookings by ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Upsert Bookings by ID": {
+      "main": [
+        [
+          {
+            "node": "Booking — Confirm both records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse WhatsApp demo booking": {
+      "main": [
+        [
+          {
+            "node": "Is WhatsApp booking intent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp confirmation command?": {
+      "main": [
+        [
+          {
+            "node": "Load matching WhatsApp offer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp booking input valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify WhatsApp offer binding": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp booking input valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp booking input valid?": {
+      "main": [
+        [
+          {
+            "node": "Resolve WhatsApp booking request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp booking reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare WhatsApp offer or reply": {
+      "main": [
+        [
+          {
+            "node": "Save WhatsApp offer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save WhatsApp offer?": {
+      "main": [
+        [
+          {
+            "node": "Save offer by sender and slot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp booking reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format stored offer reply": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp booking reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format WhatsApp booking confirmation": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp booking reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve WhatsApp booking request": {
+      "main": [
+        [
+          {
+            "node": "Booking — Read Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Read-only preview": {
+      "main": [
+        [
+          {
+            "node": "Prepare WhatsApp offer or reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking — Confirm both records": {
+      "main": [
+        [
+          {
+            "node": "Format WhatsApp booking confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is WhatsApp booking intent?": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp confirmation command?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare WhatsApp AI_TEST",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load matching WhatsApp offer": {
+      "main": [
+        [
+          {
+            "node": "Verify WhatsApp offer binding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save offer by sender and slot": {
+      "main": [
+        [
+          {
+            "node": "Format stored offer reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format slot taken reply": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp booking reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route AI_TEST": {
+      "main": [
+        [
+          {
+            "node": "Handoff — Read status",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log — Prepare inbound",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outbound tap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare AI_TEST reply": {
+      "main": [
+        [
+          {
+            "node": "Outbound tap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp booking reply": {
+      "main": [
+        [
+          {
+            "node": "Outbound tap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outbound tap": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp ECHO",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log — Prepare outbound",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handoff — Read status": {
+      "main": [
+        [
+          {
+            "node": "Handoff — Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handoff — Gate": {
+      "main": [
+        [
+          {
+            "node": "Bot active?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bot active?": {
+      "main": [
+        [
+          {
+            "node": "Catalog — Read Services",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handoff requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handoff requested?": {
+      "main": [
+        [
+          {
+            "node": "Handoff — Add row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handoff — Add row": {
+      "main": [
+        [
+          {
+            "node": "Format handoff reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format handoff reply": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp booking reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log — Prepare inbound": {
+      "main": [
+        [
+          {
+            "node": "Log — Append",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log — Prepare outbound": {
+      "main": [
+        [
+          {
+            "node": "Log — Append",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catalog — Read Services": {
+      "main": [
+        [
+          {
+            "node": "Parse WhatsApp demo booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed"
+  }
+}
